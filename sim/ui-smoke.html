@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>UI smoke test</title>
+<link rel="stylesheet" href="../css/style.css"></head>
+<body>
+<!-- Automated UI smoke test: the bot plays full runs and every screen is rendered by the real UI code.
+     Open via file:// (or run sim/ui-smoke.sh for headless Chrome). Result appears in #result. -->
+
+<div id="app" aria-live="polite"></div>
+<div id="overlay"></div>
+<div id="toasts" aria-live="assertive"></div>
+<noscript><p style="color:#fff;padding:2rem">このゲームを遊ぶには JavaScript を有効にしてください。</p></noscript>
+
+<!-- game logic (shared with the Node simulator) -->
+<script src="../js/core/rng.js"></script>
+<script src="../js/core/statuses.js"></script>
+<script src="../js/core/describe.js"></script>
+<script src="../js/data/cards.js"></script>
+<script src="../js/data/enemies.js"></script>
+<script src="../js/data/items.js"></script>
+<script src="../js/data/events.js"></script>
+<script src="../js/core/combat.js"></script>
+<script src="../js/core/map.js"></script>
+<script src="../js/core/run.js"></script>
+<!-- UI -->
+<script src="../js/ui/dom.js"></script>
+<script src="../js/ui/audio.js"></script>
+<script src="../js/ui/art.js"></script>
+<script src="../js/ui/app.js"></script>
+<script src="../js/ui/fx.js"></script>
+<script src="../js/ui/screens-title.js"></script>
+<script src="../js/ui/screens-map.js"></script>
+<script src="../js/ui/screens-combat.js"></script>
+<script src="../js/ui/screens-misc.js"></script>
+
+<pre id="result" style="position:fixed;bottom:0;left:0;z-index:9999;background:#000;color:#0f0">RUNNING</pre>
+<script>window.require = function () { return globalThis.LS; }; window.module = { exports: {} };</script>
+<script src="bot.js"></script>
+<script>
+(function () {
+  var bot = window.module.exports, out = { runs: [], phases: {}, errors: [] };
+  var origErr = console.error;
+  console.error = function (e) { out.errors.push(String(e && e.stack || e).slice(0, 300)); };
+  window.addEventListener('error', function (e) { out.errors.push('window.onerror: ' + e.message); });
+  var plan = [['SMK1', 'easy'], ['SMK2', 'easy'], ['SMK3', 'normal'], ['SMK4', 'normal'], ['SMK5', 'hard']];
+  plan.forEach(function (p) {
+    UI.app.run = LS.Run.newRun({ seed: p[0], diff: p[1] });
+    var r = LS.rngFor('smoke', p[0]), n = 0;
+    while (['victory', 'defeat'].indexOf(UI.app.run.phase) < 0 && n++ < 20000) {
+      try {
+        bot.step(UI.app.run, r, {});
+        if (UI.app.run.combat) LS.Combat.flush(UI.app.run.combat);
+        out.phases[UI.app.run.phase] = (out.phases[UI.app.run.phase] || 0) + 1;
+        UI.app.save();
+        UI.app.run = LS.Run.deserialize(LS.Run.serialize(UI.app.run));
+        UI.app.render();
+      } catch (e) { out.errors.push(p[0] + ': ' + (e.stack || e)); break; }
+    }
+    UI.app.render();
+    out.runs.push(p.concat([UI.app.run.phase, UI.app.run.act, UI.app.run.floor]));
+  });
+  UI.app.toTitle();
+  console.error = origErr;
+  document.getElementById('result').textContent = (out.errors.length ? 'FAIL ' : 'PASS ') + JSON.stringify(out);
+})();
+</script>
+</body></html>
